@@ -212,6 +212,7 @@ export function PlansWorkspacePage() {
   }
 
   const openRunModal = (selectedOnly: boolean) => {
+    createRunMut.reset()
     setNewRunUseSelectedOnly(selectedOnly)
     setNewRunSummary(
       selectedPlan ? `[実施] ${selectedPlan.name}` : 'TestRun',
@@ -828,6 +829,11 @@ export function PlansWorkspacePage() {
               PROPOSED（未確定）のケースも含める
             </label>
           )}
+          {createRunMut.isError && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {(createRunMut.error as Error)?.message || 'TestRun の作成に失敗しました'}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -839,7 +845,7 @@ export function PlansWorkspacePage() {
             <button
               type="submit"
               disabled={createRunMut.isPending}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {createRunMut.isPending ? '作成中...' : '作成して実行画面へ'}
             </button>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
@@ -12,6 +12,7 @@ import {
   Send,
   ShieldAlert,
   SkipForward,
+  Trash2,
   XCircle,
 } from 'lucide-react'
 import { api } from '../api/client'
@@ -61,6 +62,7 @@ const STATUS_ACTIONS = [
 export function RunExecutionPage() {
   const { runId } = useParams()
   const numericRunId = Number(runId)
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
 
   const [filterStatus, setFilterStatus] = useState<string>('ALL')
@@ -150,6 +152,19 @@ export function RunExecutionPage() {
     onSuccess: (res) => {
       refetchComments()
       showToast(`証跡を添付しました: ${res.filename}`)
+    },
+  })
+
+  const deleteMut = useMutation({
+    mutationFn: () => api.deleteRun(numericRunId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['runs'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.removeQueries({ queryKey: ['run-detail', numericRunId] })
+      navigate('/runs', { replace: true })
+    },
+    onError: (err) => {
+      showToast(`削除に失敗しました: ${(err as Error)?.message || '不明なエラー'}`)
     },
   })
 

@@ -139,6 +139,10 @@ export const api = {
   getRunDetail: (runId: number) => request<RunDetailResponse>(`/runs/${runId}`),
   updateRun: (runId: number, body: { summary?: string; notes?: string; stop_date?: string }) =>
     request(`/runs/${runId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteRun: (runId: number) =>
+    request<{ ok: boolean; run_id: number; deleted: unknown }>(`/runs/${runId}`, {
+      method: 'DELETE',
+    }),
 
   updateExecution: (
     executionId: number,

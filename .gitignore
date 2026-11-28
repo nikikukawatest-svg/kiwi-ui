@@ -1,0 +1,20 @@
+# Node / Frontend / Desktop
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+desktop/node_modules/
+desktop/dist/
+desktop/release/
+
+# Python / Backend
+backend/__pycache__/
+backend/*/__pycache__/
+backend/*/*/__pycache__/
+backend/*/*/*/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+backend/env/
+backend/venv/
+backend/.venv/

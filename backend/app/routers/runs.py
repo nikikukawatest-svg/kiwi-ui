@@ -89,6 +89,48 @@ def create_run(payload: RunCreate) -> dict[str, Any]:
         )
     plan = plans[0]
 
+    meta = kiwi_client.get_meta()
+    case_status_map = {s["id"]: s for s in meta["case_statuses"]}
+
+    if payload.case_ids is not None:
+        unique_ids = list(dict.fromkeys(payload.case_ids))
+        if unique_ids:
+            fetched = kiwi_client.call("TestCase.filter", [{"id__in": unique_ids}]) or []
+            case_by_id = {c["id"]: c for c in fetched}
+            target_cases = [case_by_id[cid] for cid in unique_ids if cid in case_by_id]
+        else:
+            target_cases = []
+    else:
+        case_query: dict[str, Any] = {"plan": payload.plan_id}
+        if not payload.include_unconfirmed:
+            confirmed_ids = [
+                s["id"] for s in meta["case_statuses"] if s.get("is_confirmed")
+            ]
+            if not confirmed_ids:
+                confirmed = next(
+                    (
+                        s
+                        for s in meta["case_statuses"]
+                        if str(s.get("name", "")).upper() == "CONFIRMED"
+                    ),
+                    None,
+                )
+                if confirmed:
+                    confirmed_ids = [confirmed["id"]]
+            if len(confirmed_ids) == 1:
+                case_query["case_status"] = confirmed_ids[0]
+            elif len(confirmed_ids) > 1:
+                case_query["case_status__in"] = confirmed_ids
+        target_cases = kiwi_client.call("TestCase.filter", [case_query]) or []
+
+    exec_statuses = meta["execution_statuses"]
+    idle_status = (
+        next((s for s in exec_statuses if str(s.get("name", "")).upper() == "IDLE"), None)
+        or next((s for s in exec_statuses if s.get("weight") == 0), None)
+        or (exec_statuses[0] if exec_statuses else None)
+    )
+    idle_status_id = idle_status["id"] if idle_status else None
+
     build_name = payload.build_name.strip() or settings.default_build
     builds = (
         kiwi_client.call(
@@ -121,27 +163,45 @@ def create_run(payload: RunCreate) -> dict[str, Any]:
         ],
     )
 
-    if payload.case_ids is not None:
-        target_case_ids = payload.case_ids
-    else:
-        meta = kiwi_client.get_meta()
-        confirmed = next(
-            (s for s in meta["case_statuses"] if str(s.get("name", "")).upper() == "CONFIRMED"),
-            None,
-        )
-        case_query: dict[str, Any] = {"plan": payload.plan_id}
-        if confirmed and not payload.include_unconfirmed:
-            case_query["case_status"] = confirmed["id"]
-        cases = kiwi_client.call("TestCase.filter", [case_query]) or []
-        target_case_ids = [c["id"] for c in cases]
-
-    executions = []
-    for cid in target_case_ids:
-        res = kiwi_client.call("TestRun.add_case", [run["id"], cid])
-        if isinstance(res, list):
-            executions.extend(res)
-        elif res is not None:
-            executions.append(res)
+    executions: list[Any] = []
+    try:
+        for idx, case_obj in enumerate(target_cases):
+            cid = case_obj["id"]
+            is_confirmed = bool(
+                case_status_map.get(case_obj.get("case_status"), {}).get(
+                    "is_confirmed", False
+                )
+            )
+            if is_confirmed:
+                res = kiwi_client.call("TestRun.add_case", [run["id"], cid])
+            else:
+                if idle_status_id is None:
+                    raise HTTPException(
+                        status_code=500, detail="IDLE 実行ステータスが見つかりません"
+                    )
+                res = kiwi_client.call(
+                    "TestExecution.create",
+                    [
+                        {
+                            "run": run["id"],
+                            "case": cid,
+                            "build": build_id,
+                            "status": idle_status_id,
+                            "case_text_version": 1,
+                            "sortkey": (idx + 1) * 10,
+                        }
+                    ],
+                )
+            if isinstance(res, list):
+                executions.extend(res)
+            elif res is not None:
+                executions.append(res)
+    except Exception:
+        try:
+            kiwi_client.call("TestRun.remove", [{"id": run["id"]}])
+        except Exception:
+            pass
+        raise
 
     return {"run": run, "execution_count": len(executions)}
 
@@ -223,6 +283,15 @@ def update_run(run_id: int, payload: RunUpdate) -> dict[str, Any]:
     if not values:
         return get_run_detail(run_id)["run"]
     return kiwi_client.call("TestRun.update", [run_id, values])
+
+
+@router.delete("/runs/{run_id}")
+def delete_run(run_id: int) -> dict[str, Any]:
+    runs = kiwi_client.call("TestRun.filter", [{"id": run_id}]) or []
+    if not runs:
+        raise HTTPException(status_code=404, detail=f"TestRun ID={run_id} が見つかりません")
+    deleted = kiwi_client.call("TestRun.remove", [{"id": run_id}])
+    return {"ok": True, "run_id": run_id, "deleted": deleted}
 
 
 @router.patch("/executions/{execution_id}")

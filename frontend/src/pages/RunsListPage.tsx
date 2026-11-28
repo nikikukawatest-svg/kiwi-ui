@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { PlayCircle, Plus, Search } from 'lucide-react'
+import { PlayCircle, Plus, Search, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
 import { ExecutionProgressBar } from '../components/ProgressBar'
 import { Modal } from '../components/Modal'
@@ -44,6 +44,14 @@ export function RunsListPage() {
     },
   })
 
+  const deleteMut = useMutation({
+    mutationFn: api.deleteRun,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['runs'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-7xl space-y-5 p-6">
@@ -57,6 +65,7 @@ export function RunsListPage() {
           <button
             type="button"
             onClick={() => {
+              createMut.reset()
               if (!selectedPlanId && plans.length > 0) {
                 setSelectedPlanId(String(plans[0].id))
                 setSummary(`[実施] ${plans[0].name}`)
@@ -101,6 +110,12 @@ export function RunsListPage() {
           </div>
         </div>
 
+        {deleteMut.isError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+            TestRun の削除に失敗しました: {(deleteMut.error as Error)?.message}
+          </div>
+        )}
+
         {/* Runs List */}
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
           {isLoading ? (
@@ -117,6 +132,7 @@ export function RunsListPage() {
                   <th className="px-4 py-3">Run 名 / Plan</th>
                   <th className="w-36 px-4 py-3">Product / Build</th>
                   <th className="w-72 px-4 py-3">進捗・合否内訳</th>
+                  <th className="w-16 px-4 py-3 text-right">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -146,6 +162,27 @@ export function RunsListPage() {
                     </td>
                     <td className="px-4 py-3.5">
                       <ExecutionProgressBar stats={run.stats} showLegend compact />
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <button
+                        type="button"
+                        disabled={deleteMut.isPending}
+                        title="TestRun を削除"
+                        aria-label={`TestRun TR-${run.id} を削除`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (
+                            window.confirm(
+                              `TestRun TR-${run.id}「${run.summary}」を削除しますか？\n関連する実行結果もすべて削除されます。`,
+                            )
+                          ) {
+                            deleteMut.mutate(run.id)
+                          }
+                        }}
+                        className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -223,6 +260,11 @@ export function RunsListPage() {
             />
             PROPOSED（未確定）のケースも含める
           </label>
+          {createMut.isError && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {(createMut.error as Error)?.message || 'TestRun の作成に失敗しました'}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -234,7 +276,7 @@ export function RunsListPage() {
             <button
               type="submit"
               disabled={createMut.isPending}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               {createMut.isPending ? '作成中...' : '作成して実行へ'}
             </button>
