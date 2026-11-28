@@ -1,0 +1,32 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    networks:
+      - default
+      - kiwi_net
+    volumes:
+      - ./.data:/app/.data
+      - ${HOME}/.config/kiwi-tcms:/root/.config/kiwi-tcms:ro
+      - ${HOME}/.gemini/config/skills/kiwi-browser-test:/root/.gemini/config/skills/kiwi-browser-test:ro
+    environment:
+      - KIWI_UI_DATA_DIR=/app/.data
+      - KIWI_TCMS_URL=https://kiwi-web:8443/json-rpc/
+      - KIWI_TCMS_SSL_VERIFY=false
+    ports:
+      - "127.0.0.1:8787:8787"
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:8090:80"
+
+networks:
+  kiwi_net:
+    external: true
+    name: kiwi_default
