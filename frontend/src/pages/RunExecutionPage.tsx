@@ -294,6 +294,23 @@ export function RunExecutionPage() {
               <Download className="h-3.5 w-3.5" />
               CSV
             </a>
+            <button
+              type="button"
+              disabled={deleteMut.isPending}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `TestRun TR-${run.id}「${run.summary}」を削除しますか？\n関連する実行結果もすべて削除されます。`,
+                  )
+                ) {
+                  deleteMut.mutate()
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleteMut.isPending ? '削除中...' : '削除'}
+            </button>
           </div>
         </div>
       </header>
