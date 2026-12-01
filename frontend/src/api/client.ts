@@ -4,6 +4,7 @@ import type {
   HealthInfo,
   MetaData,
   Product,
+  ProductCaseSummary,
   ProjectBookmark,
   RunDetailResponse,
   SyncSpecsResponse,
@@ -54,6 +55,8 @@ export const api = {
   getDashboard: () => request<DashboardResponse>('/dashboard'),
 
   listProducts: () => request<Product[]>('/products'),
+  getProductCaseSummary: (productId?: number) =>
+    request<ProductCaseSummary>(`/products/case-summary${toQuery({ product_id: productId })}`),
   createProduct: (body: { name: string; description?: string; version?: string }) =>
     request('/products', { method: 'POST', body: JSON.stringify(body) }),
 

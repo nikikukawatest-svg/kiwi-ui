@@ -121,6 +121,23 @@ export interface Product {
   categories: Category[]
 }
 
+export interface ProductCaseSummary {
+  product_id: number | null
+  total_cases: number
+  case_statuses: Record<string, number>
+  plan_count: number
+  run_count: number
+  latest_run: {
+    id: number
+    summary: string
+    plan_id: number
+    plan_name: string
+    start_date: string | null
+    stop_date: string | null
+    stats: ExecutionStats
+  } | null
+}
+
 export interface TestPlan {
   id: number
   name: string
@@ -132,6 +149,13 @@ export interface TestPlan {
   type_name: string
   is_active: boolean
   create_date?: string
+  case_count?: number
+  case_statuses?: Record<string, number>
+  latest_run?: {
+    id: number
+    summary: string
+    stats: ExecutionStats
+  } | null
 }
 
 export interface TestCase {

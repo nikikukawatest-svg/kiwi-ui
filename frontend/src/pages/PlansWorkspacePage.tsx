@@ -18,6 +18,7 @@ import {
 import { api } from '../api/client'
 import type { TestCase } from '../types/kiwi'
 import { CaseStatusBadge, PriorityBadge } from '../components/StatusBadge'
+import { ExecutionProgressBar } from '../components/ProgressBar'
 import { MarkdownView } from '../components/MarkdownView'
 import { Modal } from '../components/Modal'
 
@@ -29,6 +30,17 @@ const DEFAULT_CASE_TEMPLATE = `## 前提条件
 
 ## 期待結果
 - `
+
+const CASE_STATUS_CHIP_STYLES: Record<string, string> = {
+  CONFIRMED: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+  PROPOSED: 'bg-amber-50 text-amber-700 ring-amber-600/20',
+  DISABLED: 'bg-slate-100 text-slate-500 ring-slate-500/20',
+  NEED_UPDATE: 'bg-orange-50 text-orange-700 ring-orange-600/20',
+}
+
+function getCaseStatusChipClass(name: string): string {
+  return CASE_STATUS_CHIP_STYLES[name] || 'bg-slate-100 text-slate-700 ring-slate-500/20'
+}
 
 export function PlansWorkspacePage() {
   const navigate = useNavigate()
@@ -74,6 +86,10 @@ export function PlansWorkspacePage() {
   const { data: products = [] } = useQuery({
     queryKey: ['products'],
     queryFn: api.listProducts,
+  })
+  const { data: productSummary, isLoading: productSummaryLoading } = useQuery({
+    queryKey: ['product-case-summary', selectedProductId],
+    queryFn: () => api.getProductCaseSummary(selectedProductId),
   })
   const { data: plans = [], isLoading: plansLoading } = useQuery({
     queryKey: ['plans', selectedProductId],
@@ -159,6 +175,8 @@ export function PlansWorkspacePage() {
     mutationFn: api.createCase,
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['cases', selectedPlanId] })
+      queryClient.invalidateQueries({ queryKey: ['plans'] })
+      queryClient.invalidateQueries({ queryKey: ['product-case-summary'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       setNewCaseOpen(false)
       setNewCaseSummary('')
@@ -171,6 +189,8 @@ export function PlansWorkspacePage() {
     mutationFn: api.bulkUpdateCases,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cases', selectedPlanId] })
+      queryClient.invalidateQueries({ queryKey: ['plans'] })
+      queryClient.invalidateQueries({ queryKey: ['product-case-summary'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       setSelectedCaseIds(new Set())
       setBulkTagInput('')
@@ -255,6 +275,67 @@ export function PlansWorkspacePage() {
               </option>
             ))}
           </select>
+
+          {/* Product TestCase & Latest Execution Status Summary */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-2.5 text-xs">
+            {productSummaryLoading ? (
+              <div className="text-[11px] text-slate-400">テストケース状態を集計中...</div>
+            ) : productSummary ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    テストケース状態
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-slate-700">
+                    計 {productSummary.total_cases} 件
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {Object.entries(productSummary.case_statuses)
+                    .filter(
+                      ([name, count]) =>
+                        count > 0 || name === 'CONFIRMED' || name === 'PROPOSED',
+                    )
+                    .map(([name, count]) => (
+                      <span
+                        key={name}
+                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${getCaseStatusChipClass(name)}`}
+                      >
+                        <span>{name}</span>
+                        <span className="font-mono">{count}</span>
+                      </span>
+                    ))}
+                </div>
+                <div className="border-t border-slate-200/80 pt-2">
+                  {productSummary.latest_run ? (
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/runs/${productSummary.latest_run!.id}`)}
+                        className="flex w-full items-center justify-between gap-1 text-left text-[11px] text-slate-600 hover:text-emerald-700"
+                        title={productSummary.latest_run.summary}
+                      >
+                        <span className="truncate font-medium">
+                          最新 Run #{productSummary.latest_run.id}:{' '}
+                          {productSummary.latest_run.summary}
+                        </span>
+                      </button>
+                      <ExecutionProgressBar
+                        stats={productSummary.latest_run.stats}
+                        compact
+                        showLegend
+                      />
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-400">
+                      TestRun 実行履歴なし
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
             <input
@@ -309,6 +390,31 @@ export function PlansWorkspacePage() {
                     {!selectedProductId && plan.product_name && (
                       <div className="mt-0.5 truncate text-[10px] text-slate-400">
                         {plan.product_name}
+                      </div>
+                    )}
+                    {plan.case_statuses && (
+                      <div className="mt-1.5 space-y-1.5 border-t border-slate-200/60 pt-1.5">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="font-mono text-[10px] text-slate-500">
+                            {plan.case_count ?? 0}件
+                          </span>
+                          {Object.entries(plan.case_statuses)
+                            .filter(([, count]) => count > 0)
+                            .map(([name, count]) => (
+                              <span
+                                key={name}
+                                className={`inline-flex items-center gap-0.5 rounded px-1 py-0.2 text-[9px] font-semibold ring-1 ring-inset ${getCaseStatusChipClass(name)}`}
+                              >
+                                <span>{name}</span>
+                                <span className="font-mono">{count}</span>
+                              </span>
+                            ))}
+                        </div>
+                        {plan.latest_run ? (
+                          <ExecutionProgressBar stats={plan.latest_run.stats} compact />
+                        ) : (
+                          <div className="text-[10px] text-slate-400">Run なし</div>
+                        )}
                       </div>
                     )}
                   </button>
@@ -905,6 +1011,8 @@ function CaseEditorPane({
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cases', planId] })
+      queryClient.invalidateQueries({ queryKey: ['plans'] })
+      queryClient.invalidateQueries({ queryKey: ['product-case-summary'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       setSavedNotice(true)
       setTimeout(() => setSavedNotice(false), 2000)

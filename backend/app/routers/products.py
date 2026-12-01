@@ -5,6 +5,7 @@ from fastapi import APIRouter
 
 from ..kiwi_client import kiwi_client
 from ..schemas import CategoryCreate, ProductCreate, VersionCreate
+from .dashboard import _summarize_executions
 
 router = APIRouter()
 
@@ -34,6 +35,65 @@ def list_products() -> list[dict[str, Any]]:
             }
         )
     return result
+
+
+@router.get("/products/case-summary")
+def get_product_case_summary(product_id: int | None = None) -> dict[str, Any]:
+    """Product（または全 Product）のテストケース状態と最新 TestRun 実行結果を返す。"""
+    meta = kiwi_client.get_meta()
+    case_status_map = {s["id"]: s for s in meta["case_statuses"]}
+    exec_status_map = {s["id"]: s for s in meta["execution_statuses"]}
+
+    case_query: dict[str, Any] = {}
+    if product_id is not None:
+        case_query["category__product"] = product_id
+    cases = kiwi_client.call("TestCase.filter", [case_query]) or []
+
+    case_statuses: dict[str, int] = {
+        str(s.get("name", "")).upper(): 0 for s in meta["case_statuses"] if s.get("name")
+    }
+    for c in cases:
+        st_name = str(
+            case_status_map.get(c.get("case_status"), {}).get("name", "UNKNOWN")
+        ).upper()
+        case_statuses[st_name] = case_statuses.get(st_name, 0) + 1
+
+    plan_query: dict[str, Any] = {}
+    if product_id is not None:
+        plan_query["product"] = product_id
+    plans = kiwi_client.call("TestPlan.filter", [plan_query]) or []
+    plan_map = {p["id"]: p for p in plans}
+
+    runs: list[dict[str, Any]] = []
+    if product_id is None:
+        runs = kiwi_client.call("TestRun.filter", [{}]) or []
+    elif plans:
+        runs = kiwi_client.call("TestRun.filter", [{"plan__in": list(plan_map.keys())}]) or []
+
+    runs.sort(key=lambda r: r.get("id", 0), reverse=True)
+
+    latest_run = None
+    if runs:
+        lr = runs[0]
+        execs = kiwi_client.call("TestExecution.filter", [{"run": lr["id"]}]) or []
+        latest_run = {
+            "id": lr["id"],
+            "summary": lr.get("summary", ""),
+            "plan_id": lr.get("plan"),
+            "plan_name": plan_map.get(lr.get("plan"), {}).get("name", ""),
+            "start_date": lr.get("start_date"),
+            "stop_date": lr.get("stop_date"),
+            "stats": _summarize_executions(execs, exec_status_map),
+        }
+
+    return {
+        "product_id": product_id,
+        "total_cases": len(cases),
+        "case_statuses": case_statuses,
+        "plan_count": len(plans),
+        "run_count": len(runs),
+        "latest_run": latest_run,
+    }
 
 
 @router.post("/products")

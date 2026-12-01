@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from ..config import settings
 from ..kiwi_client import kiwi_client
 from ..schemas import PlanCreate, PlanUpdate
+from .dashboard import _summarize_executions
 
 router = APIRouter()
 
@@ -25,20 +27,67 @@ def list_plans(
     plans = kiwi_client.call("TestPlan.filter", [query]) or []
     meta = kiwi_client.get_meta()
     plan_types = {t["id"]: t["name"] for t in meta["plan_types"]}
+    case_status_map = {s["id"]: s for s in meta["case_statuses"]}
+    exec_status_map = {s["id"]: s for s in meta["execution_statuses"]}
     products = {p["id"]: p["name"] for p in (kiwi_client.call("Product.filter", [{}]) or [])}
 
     q_lower = q.strip().lower() if q else ""
-    result = []
+    filtered_plans = []
     for pl in plans:
         if q_lower:
             haystack = f"{pl.get('id', '')} {pl.get('name', '')} {pl.get('text', '')}".lower()
             if q_lower not in haystack:
                 continue
+        filtered_plans.append(pl)
+
+    # 各 Plan の最新 TestRun と Execution を一括取得
+    plan_ids = [pl["id"] for pl in filtered_plans]
+    latest_run_by_plan: dict[int, dict[str, Any]] = {}
+    execs_by_run: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    if plan_ids:
+        runs = kiwi_client.call("TestRun.filter", [{"plan__in": plan_ids}]) or []
+        for r in sorted(runs, key=lambda x: x.get("id", 0), reverse=True):
+            pid = r.get("plan")
+            if pid is not None and pid not in latest_run_by_plan:
+                latest_run_by_plan[pid] = r
+        latest_run_ids = [r["id"] for r in latest_run_by_plan.values()]
+        if latest_run_ids:
+            all_execs = (
+                kiwi_client.call("TestExecution.filter", [{"run__in": latest_run_ids}]) or []
+            )
+            for ex in all_execs:
+                execs_by_run[ex.get("run")].append(ex)
+
+    result = []
+    for pl in filtered_plans:
+        pid = pl["id"]
+        cases = kiwi_client.call("TestCase.filter", [{"plan": pid}]) or []
+        case_statuses: dict[str, int] = {
+            str(s.get("name", "")).upper(): 0 for s in meta["case_statuses"] if s.get("name")
+        }
+        for c in cases:
+            st_name = str(
+                case_status_map.get(c.get("case_status"), {}).get("name", "UNKNOWN")
+            ).upper()
+            case_statuses[st_name] = case_statuses.get(st_name, 0) + 1
+
+        lr = latest_run_by_plan.get(pid)
+        latest_run_summary = None
+        if lr:
+            latest_run_summary = {
+                "id": lr["id"],
+                "summary": lr.get("summary", ""),
+                "stats": _summarize_executions(execs_by_run.get(lr["id"], []), exec_status_map),
+            }
+
         result.append(
             {
                 **pl,
                 "product_name": products.get(pl.get("product"), ""),
                 "type_name": plan_types.get(pl.get("type"), ""),
+                "case_count": len(cases),
+                "case_statuses": case_statuses,
+                "latest_run": latest_run_summary,
             }
         )
     result.sort(key=lambda x: x.get("id", 0), reverse=True)
