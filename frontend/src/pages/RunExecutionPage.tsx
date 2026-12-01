@@ -16,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { api } from '../api/client'
+import { useSelectedProduct } from '../contexts/ProductContext'
 import type { TestExecution } from '../types/kiwi'
 import { ExecutionProgressBar } from '../components/ProgressBar'
 import { ExecutionStatusBadge, PriorityBadge } from '../components/StatusBadge'
@@ -64,6 +65,8 @@ export function RunExecutionPage() {
   const numericRunId = Number(runId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { selectedProductId } = useSelectedProduct()
+  const runsListPath = selectedProductId !== undefined ? `/runs?productId=${selectedProductId}` : '/runs'
 
   const [filterStatus, setFilterStatus] = useState<string>('ALL')
   const [activeExecId, setActiveExecId] = useState<number | null>(null)
@@ -161,7 +164,7 @@ export function RunExecutionPage() {
       queryClient.invalidateQueries({ queryKey: ['runs'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       queryClient.removeQueries({ queryKey: ['run-detail', numericRunId] })
-      navigate('/runs', { replace: true })
+      navigate(runsListPath, { replace: true })
     },
     onError: (err) => {
       showToast(`削除に失敗しました: ${(err as Error)?.message || '不明なエラー'}`)
@@ -260,7 +263,7 @@ export function RunExecutionPage() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Link
-                to="/runs"
+                to={runsListPath}
                 className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <ArrowLeft className="h-4 w-4" />

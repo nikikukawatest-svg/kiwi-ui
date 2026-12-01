@@ -11,12 +11,14 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { api } from '../api/client'
+import { useSelectedProduct } from '../contexts/ProductContext'
 import { ExecutionProgressBar } from '../components/ProgressBar'
 import { Modal } from '../components/Modal'
 
 export function DashboardPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { selectedProductId, setSelectedProductId } = useSelectedProduct()
   const [newProdOpen, setNewProdOpen] = useState(false)
   const [prodName, setProdName] = useState('')
   const [prodDesc, setProdDesc] = useState('')
@@ -67,6 +69,16 @@ export function DashboardPage() {
   }
 
   const { totals, products, recent_runs } = data
+  const selectedProduct =
+    selectedProductId !== undefined
+      ? products.find((p) => p.id === selectedProductId)
+      : undefined
+  const visibleProducts =
+    selectedProductId !== undefined ? (selectedProduct ? [selectedProduct] : []) : products
+  const visibleRuns =
+    selectedProductId !== undefined
+      ? recent_runs.filter((r) => r.product_id === selectedProductId)
+      : recent_runs
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -76,7 +88,9 @@ export function DashboardPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">ダッシュボード</h1>
             <p className="text-sm text-slate-500">
-              全プロジェクトのテスト計画・レビュー待ち・最新実行結果のサマリー
+              {selectedProduct
+                ? `${selectedProduct.name} のテスト計画・レビュー待ち・最新実行結果のサマリー`
+                : '全プロジェクトのテスト計画・レビュー待ち・最新実行結果のサマリー'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -100,34 +114,63 @@ export function DashboardPage() {
         </div>
 
         {/* KPI Cards */}
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-          <KpiCard label="Products" value={totals.products} accent="text-slate-900" />
-          <KpiCard label="TestPlans" value={totals.plans} accent="text-indigo-600" />
-          <KpiCard label="総 TestCases" value={totals.cases} accent="text-slate-900" />
-          <KpiCard
-            label="未レビュー (PROPOSED)"
-            value={totals.proposed_cases}
-            accent={totals.proposed_cases > 0 ? 'text-amber-600' : 'text-emerald-600'}
-          />
-          <KpiCard label="TestRuns" value={totals.runs} accent="text-emerald-600" />
-        </div>
+        {selectedProduct ? (
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+            <KpiCard label="TestPlans" value={selectedProduct.plan_count} accent="text-indigo-600" />
+            <KpiCard label="総 TestCases" value={selectedProduct.case_count} accent="text-slate-900" />
+            <KpiCard
+              label="確認済み (CONFIRMED)"
+              value={selectedProduct.confirmed_count}
+              accent="text-emerald-600"
+            />
+            <KpiCard
+              label="未レビュー (PROPOSED)"
+              value={selectedProduct.proposed_count}
+              accent={selectedProduct.proposed_count > 0 ? 'text-amber-600' : 'text-emerald-600'}
+            />
+            <KpiCard label="TestRuns" value={selectedProduct.run_count} accent="text-emerald-600" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+            <KpiCard label="Products" value={totals.products} accent="text-slate-900" />
+            <KpiCard label="TestPlans" value={totals.plans} accent="text-indigo-600" />
+            <KpiCard label="総 TestCases" value={totals.cases} accent="text-slate-900" />
+            <KpiCard
+              label="未レビュー (PROPOSED)"
+              value={totals.proposed_cases}
+              accent={totals.proposed_cases > 0 ? 'text-amber-600' : 'text-emerald-600'}
+            />
+            <KpiCard label="TestRuns" value={totals.runs} accent="text-emerald-600" />
+          </div>
+        )}
 
         {/* Product Cards */}
         <section>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-base font-semibold text-slate-800">
               <FolderKanban className="h-4 w-4 text-emerald-600" />
-              Product 一覧
+              {selectedProduct ? `選択中の Product: ${selectedProduct.name}` : 'Product 一覧'}
             </h2>
+            {selectedProduct && (
+              <button
+                type="button"
+                onClick={() => setSelectedProductId(undefined)}
+                className="text-xs font-medium text-slate-500 hover:text-slate-800 hover:underline"
+              >
+                すべての Product を表示
+              </button>
+            )}
           </div>
 
-          {products.length === 0 ? (
+          {visibleProducts.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-              Product がまだ登録されていません。「新規 Product」から作成してください。
+              {selectedProductId !== undefined
+                ? '選択された Product が見つかりませんでした。'
+                : 'Product がまだ登録されていません。「新規 Product」から作成してください。'}
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {products.map((prod) => (
+              {visibleProducts.map((prod) => (
                 <div
                   key={prod.id}
                   className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-emerald-300 hover:shadow-md"
@@ -219,7 +262,9 @@ export function DashboardPage() {
             </h2>
             <button
               type="button"
-              onClick={() => navigate('/runs')}
+              onClick={() =>
+                navigate(selectedProductId !== undefined ? `/runs?productId=${selectedProductId}` : '/runs')
+              }
               className="text-xs font-medium text-emerald-700 hover:underline"
             >
               すべて見る →
@@ -236,14 +281,14 @@ export function DashboardPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {recent_runs.length === 0 ? (
+                {visibleRuns.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-4 py-6 text-center text-slate-400">
                       TestRun はまだありません
                     </td>
                   </tr>
                 ) : (
-                  recent_runs.map((run) => (
+                  visibleRuns.map((run) => (
                     <tr
                       key={run.id}
                       onClick={() => navigate(`/runs/${run.id}`)}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BookmarkPlus,
@@ -11,6 +11,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { api } from '../api/client'
+import { useSelectedProduct } from '../contexts/ProductContext'
 import type { SyncSpecsResponse } from '../types/kiwi'
 
 const SAMPLE_CSV = `summary,status,priority,tags,text
@@ -37,6 +38,7 @@ const SAMPLE_MD = `## [ログイン] 正常系: メール・パスワードで�
 
 export function SyncToolsPage() {
   const queryClient = useQueryClient()
+  const { selectedProductId } = useSelectedProduct()
   const [tab, setTab] = useState<'sync' | 'import' | 'export'>('sync')
 
   // Sync specs state
@@ -65,18 +67,39 @@ export function SyncToolsPage() {
   const [exportPlanId, setExportPlanId] = useState<string>('')
   const [exportRunId, setExportRunId] = useState<string>('')
 
+  const { data: products = [] } = useQuery({
+    queryKey: ['products'],
+    queryFn: api.listProducts,
+  })
+  const selectedProduct =
+    selectedProductId !== undefined
+      ? products.find((p) => p.id === selectedProductId)
+      : undefined
+
   const { data: bookmarks = [] } = useQuery({
     queryKey: ['project-bookmarks'],
     queryFn: api.listProjects,
   })
   const { data: plans = [] } = useQuery({
-    queryKey: ['plans', 'all'],
-    queryFn: () => api.listPlans(),
+    queryKey: ['plans', selectedProductId ?? 'all'],
+    queryFn: () => api.listPlans({ product_id: selectedProductId }),
   })
   const { data: runs = [] } = useQuery({
-    queryKey: ['runs', 'all'],
-    queryFn: () => api.listRuns(),
+    queryKey: ['runs', selectedProductId ?? 'all'],
+    queryFn: () => api.listRuns({ product_id: selectedProductId }),
   })
+
+  // Sync productName & reset plan/run selections when selected Product changes
+  useEffect(() => {
+    if (selectedProduct) {
+      setProductName(selectedProduct.name)
+    } else if (selectedProductId === undefined) {
+      setProductName('')
+    }
+    setImportPlanId('')
+    setExportPlanId('')
+    setExportRunId('')
+  }, [selectedProductId, selectedProduct?.name])
 
   const saveBookmarkMut = useMutation({
     mutationFn: api.saveProject,
@@ -119,13 +142,20 @@ export function SyncToolsPage() {
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-6xl space-y-5 p-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            仕様書同期・インポート / エクスポート
-          </h1>
-          <p className="text-sm text-slate-500">
-            要件仕様書からのテスト項目同期（sync_kiwi_specs.py）や CSV / Markdown の一括入出力
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              仕様書同期・インポート / エクスポート
+            </h1>
+            <p className="text-sm text-slate-500">
+              要件仕様書からのテスト項目同期（sync_kiwi_specs.py）や CSV / Markdown の一括入出力
+            </p>
+          </div>
+          {selectedProduct && (
+            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20">
+              対象 Product: {selectedProduct.name}
+            </span>
+          )}
         </div>
 
         {/* Tabs */}

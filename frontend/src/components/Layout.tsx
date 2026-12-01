@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckCircle2,
   ClipboardList,
+  FolderKanban,
   FolderSync,
   LayoutDashboard,
   PlayCircle,
@@ -11,6 +12,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { api } from '../api/client'
+import { useSelectedProduct } from '../contexts/ProductContext'
 
 const NAV_ITEMS = [
   { to: '/', label: 'ダッシュボード', icon: LayoutDashboard, end: true },
@@ -21,6 +23,14 @@ const NAV_ITEMS = [
 
 export function Layout() {
   const queryClient = useQueryClient()
+  const { selectedProductId, setSelectedProductId } = useSelectedProduct()
+
+  const { data: products = [] } = useQuery({
+    queryKey: ['products'],
+    queryFn: api.listProducts,
+    staleTime: 60_000,
+  })
+
   const {
     data: health,
     isError,
@@ -37,6 +47,11 @@ export function Layout() {
     queryClient.invalidateQueries()
   }
 
+  const buildNavTo = (path: string) => {
+    if (selectedProductId === undefined) return path
+    return `${path}?productId=${selectedProductId}`
+  }
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-50">
       {/* Left Navigation */}
@@ -51,14 +66,41 @@ export function Layout() {
           </div>
         </div>
 
+        {/* Product Selector */}
+        <div className="border-b border-slate-800 px-3 py-3">
+          <label
+            htmlFor="sidebar-product-select"
+            className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+          >
+            <FolderKanban className="h-3.5 w-3.5 text-emerald-400" />
+            <span>表示する Product</span>
+          </label>
+          <select
+            id="sidebar-product-select"
+            value={selectedProductId ?? ''}
+            onChange={(e) => {
+              const val = e.target.value
+              setSelectedProductId(val ? Number(val) : undefined)
+            }}
+            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:border-emerald-500 focus:outline-none"
+          >
+            <option value="">すべての Product</option>
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <nav className="flex-1 space-y-1 px-2.5 py-3">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
-              to={to}
+              to={buildNavTo(to)}
               end={end}
               className={({ isActive }) =>
-                `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
                   isActive
                     ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
                     : 'text-slate-300 hover:bg-slate-800 hover:text-white'
